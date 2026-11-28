@@ -1,3 +1,4 @@
+from Player import Player
 from utils import *
 
 import sys
@@ -64,9 +65,4 @@ class UserPlayer(Player):
         col = validate_input(len(table.columns))+1
         return [row, col]
 
-class AgentPlayer(Player):
-    def __init__(self, name="Agent", role=1):
-        super().__init__(name=name, role=role)
 
-    def call_play(self, state):
-        raise NotImplementedError

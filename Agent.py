@@ -7,7 +7,15 @@ from itertools import product
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from Player import Player
 
+class AgentPlayer(Player):
+    def __init__(self, name="Agent", role=1):
+        super().__init__(name=name, role=role)
+
+    def call_play(self, state):
+        raise NotImplementedError
+    
 # --- 1. 2D6 DICE PROBABILITY & PREPROCESSED EPA GRID ---
 
 DICE_SUMS: List[List[int]] = [
