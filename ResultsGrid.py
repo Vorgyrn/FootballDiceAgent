@@ -129,7 +129,7 @@ if __name__ == "__main__":
 
     print(resGrid.getFieldGoalResult([1,2], 43))
     print(resGrid.getPlayResult([6,5,4]))
-    print(resGrid.getPuntResult([2, 6]))
+    print(resGrid.getPuntResult([2,6]))
     resGrid.getFGGrid()
     
     

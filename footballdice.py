@@ -94,8 +94,8 @@ class GameState:
 class FootballDice:
     # game manager
     PRE_PLAY_ACTIONS_OFF = ['Audible']
-    OFF_BASE_PLAYS = ["Roll 2 dice", "Roll 3 dice"]
-    PLAYS_OFF = OFF_BASE_PLAYS + ["Roll 1 dice (special scoring action)", "Attempt field goal (special scoring action)", 'Short Punt (1 dice)', 'Long Punt (2 dice)']
+    OFF_BASE_PLAYS = ["ROLL_2", "ROLL_3"]
+    PLAYS_OFF = OFF_BASE_PLAYS + ["ROLL_1", "Attempt field goal (special scoring action)", 'Short Punt (1 dice)', 'Long Punt (2 dice)']
     ALL_OFF_ACTIONS = PLAYS_OFF + PRE_PLAY_ACTIONS_OFF
     ALL_DEF_ACTIONS = ['None', 'Audible', 'Dice Change Blitz', 'Cross Out Blitz']
     
@@ -146,7 +146,7 @@ class FootballDice:
         # determine offensive actions for the given game state
         actions = copy.deepcopy(self.OFF_BASE_PLAYS)
         if self.state.yttd <= 5:
-            actions.append("Roll 1 dice (special scoring action)")
+            actions.append("ROLL_1")
         if self.state.yttd < 47:
             actions.append("Attempt field goal (special scoring action)")
         if self.state.audibles[self.offense.role] > 0:
@@ -161,12 +161,12 @@ class FootballDice:
         # determine defensive actions for the given game state
         actions = ['None']
         if self.state.audibles[self.defense.role] > 0 and \
-            "Roll" in self.state.off_play_call:
+            "ROLL" in self.state.off_play_call:
             actions.append("Audible")
         if self.state.blitzes[self.defense.role] > 0:
             # the defense can cross out a number from any result chart (kick,fg,play)
             actions.append("Cross Out Blitz")
-            if "Roll" in self.state.off_play_call:
+            if "ROLL" in self.state.off_play_call:
                 # can only use this if the offense is using a normal play
                 if "2" not in self.state.off_play_call:
                     actions.append("2 Dice Blitz")
@@ -177,7 +177,7 @@ class FootballDice:
         self.state.defense_plays = actions
     
     def play_game(self):
-        while (self.state.drives_remaining > 0) or \
+        while (self.state.drives_remaining >= 0) or \
                 (self.state.scores[0] == self.state.scores[1]):
             
             self.state.reset_play_calls()
@@ -198,7 +198,7 @@ class FootballDice:
         print(f'{self.p1}: {self.state.scores[0]}')
         print(f'{self.p2}: {self.state.scores[1]}')
         winner = self.state.scores.index(max(self.state.scores))
-        print_green(f'\nWINNER: {self.p1 if winner else self.p2}: {self.state.scores[winner]}')
+        print_green(f'\nWINNER: {self.p1 if winner==0 else self.p2}: {self.state.scores[winner]}')
           
     def off_call_play(self):
         # prompt offense for play call and set result in game state        
@@ -243,25 +243,25 @@ class FootballDice:
             
         elif dp == '2 Dice Blitz':
             print_yellow(f"Defense is forcing the offense to roll 2 dice")
-            self.state.off_play_call = "Roll 2 dice"
+            self.state.off_play_call = "ROLL_2"
             self.state.blitzes[self.offense.role] -= 1
             
         elif dp == '3 Dice Blitz':
             print_yellow(f"Defense is forcing the offense to roll 3 dice")
-            self.state.off_play_call = "Roll 3 dice"
+            self.state.off_play_call = "ROLL_3"
             self.state.blitzes[self.offense.role] -= 1
             
         elif dp == 'Cross Out Blitz':
             op = self.state.off_play_call
             
             grid = None
-            if op == "Roll 1 dice (special scoring action)":
+            if op == "ROLL_1":
                 grid = self.playResults.get1DiceGrid()
                 
-            elif op =='Roll 2 dice':
+            elif op =='ROLL_2':
                 grid = self.playResults.get2DiceGrid()
                 
-            elif op == 'Roll 3 dice':
+            elif op == 'ROLL_3':
                 grid = self.playResults.get3DiceGrid()
                 
             elif op == "Attempt field goal (special scoring action)":
@@ -309,7 +309,7 @@ class FootballDice:
             if self.state.aud_row is not None: 
                 roll[0] = self.state.aud_row
             
-            if play == "Roll 1 dice (special scoring action)":
+            if play == "ROLL_1":
                 if self.state.def_blitz and self.state.def_blitz[0] == roll[0]:
                     print_red("Rolled disabled cell, reroll!")
                     attempt = True
@@ -320,7 +320,7 @@ class FootballDice:
                 res = self.playResults.getPlayResult(roll)
                 print_yellow(f'')
                 
-            elif play =='Roll 2 dice':
+            elif play =='ROLL_2':
                 if self.state.def_blitz and self.state.def_blitz == roll:
                     print_red("Rolled disabled cell, reroll!")
                     attempt = True
@@ -329,7 +329,7 @@ class FootballDice:
                 print(f'Offense rolled {roll}')
                 res = self.playResults.getPlayResult(roll)
                 
-            elif play == 'Roll 3 dice':
+            elif play == 'ROLL_3':
                 r = [roll[0], roll[1]+roll[2]]
                 if self.state.def_blitz and self.state.def_blitz == r:
                     print_red("Rolled disabled cell, reroll!")
@@ -371,12 +371,12 @@ class FootballDice:
             if self.state.getOffTimeouts() and \
                 (res-self.state.ytfd < 0) and   \
                 (res < 0 or self.state.down > 2) \
-                and "Roll" in play:
+                and "ROLL" in play:
                 self.display_state()
                 p = res
                 if res == -100: p = "turnover"
                 print_red(f'{self.offense.name} last play resulted in {p}')
-                if self.offense.call_time_out(self.state, res) == "yes": 
+                if self.offense.call_time_out(self.state) == "yes": 
                     attempt = True
                     self.state.time_outs[self.state.offense] -=1
                     print_yellow(f'{self.offense} is replaying the down using a timeout')
@@ -386,7 +386,7 @@ class FootballDice:
     def evaluate_play(self, res:int):
         # returns a game state object that has the result of the play
         play = self.state.off_play_call
-        if "Roll" in play:
+        if "ROLL" in play:
             if res == -100:
                 # the play resulted in a turn over
                 print_red(f'{self.offense} turned over the ball!')
@@ -483,11 +483,11 @@ class FootballDice:
     def doKickReturn(self, start):
         # prompt user if they want to try to return the ball
         print(f"Ball on the {start}")
-        plays = ['Return (Roll 3 dice)', "Don't return"]
+        plays = ['Return', "Don't return"]
         self.state.offense_plays = plays
         play = self.off_call_play()
         
-        if "Roll" in play:
+        if "ROLL" in play:
             roll = roll_3_d6()
             res = self.playResults.getPlayResult(roll)
             if res == -100:
@@ -535,6 +535,8 @@ class FootballDice:
         print(f"{self.offense} is now on offense at the {self.state.yttd}, 1st and {self.state.ytfd}!")
             
 if __name__ == "__main__":
-     p1 = UserPlayer("Brad", 0)
-     p2 = UserPlayer("Sav", 1)
-     game = FootballDice(p1, p2, possessions=6)
+    from FBDAgent import AgentPlayer
+    p1 = UserPlayer("Brad", 0)
+    p2 = UserPlayer("Sav", 1)
+    #p2 = AgentPlayer()
+    game = FootballDice(p1, p2, possessions=2)

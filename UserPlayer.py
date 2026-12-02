@@ -34,7 +34,7 @@ class UserPlayer(Player):
         ops = len(state.offense_plays) if state.offense == self.role else len(state.defense_plays)
         return validate_input(ops)
 
-    def call_time_out(self, state, yards=0):
+    def call_time_out(self, state):
         # determine actions for the given game state
         ops = ["yes", "no"]
         print(f"Take a timout to redo play?")
