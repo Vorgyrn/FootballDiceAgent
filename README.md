@@ -9,6 +9,8 @@ In order to make the game a little more simple for the agent to interact with (i
     - keeps the game flowing at a better pace if time outs can only be used on roll attempts durring 3rd or 4th down or on negative plays
 2. Two TO's (-100 on the results grid) in a row do not result in a turn over
    - I just didnt like this rule
+3. The kickoff and punt actions do not give the option of using a short kick (1 d6), the kick will always use the sum of 2 rolled d6
+4. On kicks the receiving team always returns the ball
 
 
 ## Defense

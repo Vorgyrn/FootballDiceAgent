@@ -93,11 +93,11 @@ class GameState:
         
 class FootballDice:
     # game manager
-    PRE_PLAY_ACTIONS_OFF = ['Audible']
+    PRE_PLAY_ACTIONS_OFF = ['AUDIBLE']
     OFF_BASE_PLAYS = ["ROLL_2", "ROLL_3"]
-    PLAYS_OFF = OFF_BASE_PLAYS + ["ROLL_1", "Attempt field goal (special scoring action)", 'Short Punt (1 dice)', 'Long Punt (2 dice)']
+    PLAYS_OFF = OFF_BASE_PLAYS + ["ROLL_1", "FIELD_GOAL", 'PUNT']
     ALL_OFF_ACTIONS = PLAYS_OFF + PRE_PLAY_ACTIONS_OFF
-    ALL_DEF_ACTIONS = ['None', 'Audible', 'Dice Change Blitz', 'Cross Out Blitz']
+    ALL_DEF_ACTIONS = ['None', 'AUDIBLE', 'Dice Change Blitz', 'Cross Out Blitz']
     
     def __init__(self, player1, player2, possessions=3):
         self.p1 = player1
@@ -148,12 +148,12 @@ class FootballDice:
         if self.state.yttd <= 5:
             actions.append("ROLL_1")
         if self.state.yttd < 47:
-            actions.append("Attempt field goal (special scoring action)")
+            actions.append("FIELD_GOAL")
         if self.state.audibles[self.offense.role] > 0:
-            actions.append("Audible")
+            actions.append("ROLL_2_AUDIBLE")
+            actions.append("ROLL_3_AUDIBLE")
         if self.state.down == 4:
-            actions.append('Short Punt (1 dice)')
-            actions.append('Long Punt (2 dice)')
+            actions.append('PUNT')
 
         self.state.offense_plays = actions
 
@@ -162,7 +162,7 @@ class FootballDice:
         actions = ['None']
         if self.state.audibles[self.defense.role] > 0 and \
             "ROLL" in self.state.off_play_call:
-            actions.append("Audible")
+            actions.append("AUDIBLE")
         if self.state.blitzes[self.defense.role] > 0:
             # the defense can cross out a number from any result chart (kick,fg,play)
             actions.append("Cross Out Blitz")
@@ -230,7 +230,7 @@ class FootballDice:
     def resolve_def_pre_play_actions(self):
         dp = self.state.def_play_call
         # all defensive actions are pre play so anything other than none requires handling
-        if dp == "Audible":
+        if dp == "AUDIBLE":
             if self.state.aud_row is not None:
                 print_red(f"{self.defense} is overriding the audible called by {self.offense}")
                 self.state.audibles[self.offense.role] += 1
@@ -264,13 +264,14 @@ class FootballDice:
             elif op == 'ROLL_3':
                 grid = self.playResults.get3DiceGrid()
                 
-            elif op == "Attempt field goal (special scoring action)":
+            elif op == "FIELD_GOAL":
                 grid = self.playResults.getFGGrid()
             
-            elif "Short" in op:
-                grid = self.playResults.getShortKickGrid()
+            # elif "Short" in op:
+            #     grid = self.playResults.getShortKickGrid()
 
-            elif "Long" in op:
+            # elif "Long" in op:
+            else:
                 grid = self.playResults.getLongKickGrid()
 
             print_yellow("Options to cross out:")
@@ -283,18 +284,20 @@ class FootballDice:
 
     def resolve_off_pre_play_actions(self):
         # only pre play action for offense is audible
-        if self.state.off_play_call in self.PRE_PLAY_ACTIONS_OFF:
+        if '_AUDIBLE' in self.state.off_play_call:
             self.state.aud_row = self.offense.call_audible(self.state)
             self.state.audibles[self.offense.role] -= 1
             print_yellow(f"Offense is forcing play results to row {self.state.aud_row}")
             print("Options:")
             print(self.playResults.getPlayRow(self.state.aud_row).to_list())
+            self.state.off_play_call = self.state.off_play_call.replace('_AUDIBLE',"")
             
-            # call actual play
-            print(self.OFF_BASE_PLAYS)
-            self.state.offense_plays = self.OFF_BASE_PLAYS
-            print(self.state.offense_plays)
-            self.off_call_play() 
+            # NOT DOING this becasue its too confusing to integrate with agent
+            # # call actual play
+            # print(self.OFF_BASE_PLAYS)
+            # self.state.offense_plays = self.OFF_BASE_PLAYS
+            # print(self.state.offense_plays)
+            # self.off_call_play() 
         
     def play_down(self):
         play = self.state.off_play_call
@@ -338,7 +341,7 @@ class FootballDice:
                 print(f'Offense rolled {roll}')
                 res = self.playResults.getPlayResult(roll)
                 
-            elif play == "Attempt field goal (special scoring action)":
+            elif play == "FIELD_GOAL":
                 cols = self.playResults.getFGCols()
                 c = cols[-1]
                 if self.state.yttd <= cols[0]: c = cols[0]
@@ -351,11 +354,8 @@ class FootballDice:
                 roll = roll[:1]
                 print(f'Offense rolled {roll}!')
                 res = self.playResults.getFieldGoalResult(roll, self.state.yttd)
-            elif "Punt" in play:
-                r = [sum(roll)]
-                if "Short" in play: 
-                    roll = roll[:1]
-                    r = roll
+            elif "PUNT" == play:
+                if "Short" in play: roll = roll[:1]
                 else: roll = roll[:2]
                 
                 if self.state.def_blitz and self.state.def_blitz[0] == roll:
@@ -422,7 +422,7 @@ class FootballDice:
                     self.state.yttd -= res
                     self.state.ytfd -= res
                 
-        elif "Punt" in play:
+        elif "PUNT" == play:
             # calculate new position of ball after punt
             new_pos = self.state.yttd - res
             if res == 0: print('Blocked punt!')
@@ -435,7 +435,7 @@ class FootballDice:
                 print_yellow(f'{self.offense} punted the ball {res} yards')
                 self.doKickReturn(100 - new_pos)
                 
-        elif "goal" in play:
+        elif "FIELD_GOAL" == play:
             if res: 
                 # fg good, add 3 points and do kickoff
                 print_green("Field Goal attempt is good!")
@@ -448,6 +448,7 @@ class FootballDice:
             
     def doKickoff(self):
         print_green("Kicking from the 50")
+        # TODO: determine if we can make the agent decide on if to do onside kicks or not
         plays = ['Short Kick (1 dice)', 'Long Kick (2 dice)']
         if self.state.isWinning(self.defense.role):
             plays.append('Onside Kick')
@@ -482,36 +483,36 @@ class FootballDice:
             
     def doKickReturn(self, start):
         # prompt user if they want to try to return the ball
-        print(f"Ball on the {start}")
-        plays = ['Return', "Don't return"]
-        self.state.offense_plays = plays
-        play = self.off_call_play()
+        print(f"Ball on the {start}, {self.defense} is returning")
+        # plays = ['Return', "Don't return"]
+        # self.state.offense_plays = plays
+        # play = self.off_call_play()
         
-        if "ROLL" in play:
-            roll = roll_3_d6()
-            res = self.playResults.getPlayResult(roll)
-            if res == -100:
-                # the play resulted in a turn over
-                print_red(f'{self.defense} turned over the ball!')
-                self.state.yttd = start
-                self.state.ytfd = 10 if self.state.yttd > 10 else self.state.yttd
-            elif res == 100:
-                # the play resulted in a touchdown
-                print_green(f'{self.defense} scored a touchdown!')
-                self.state.scores[self.defense.role] += 7
-                self.doKickoff()
-            else: 
-                # no safeties in fbdice
-                if ((start - res) > 99): 
-                    print_red('NO GAIN!')
-                    res = 0
-                else: print_green(f'{res} yard gain')
+        # if "ROLL" in play:
+        roll = roll_3_d6()
+        res = self.playResults.getPlayResult(roll)
+        if res == -100:
+            # the play resulted in a turn over
+            print_red(f'{self.defense} turned over the ball!')
+            self.state.yttd = start
+            self.state.ytfd = 10 if self.state.yttd > 10 else self.state.yttd
+        elif res == 100:
+            # the play resulted in a touchdown
+            print_green(f'{self.defense} scored a touchdown!')
+            self.state.scores[self.defense.role] += 7
+            self.doKickoff()
+        else: 
+            # no safeties in fbdice
+            if ((start - res) > 99): 
+                print_red('NO GAIN!')
+                res = 0
+            else: print_green(f'{res} yard gain')
 
-                self.change_possesion(start-res)
+            self.change_possesion(start-res)
             
-        elif "Don't" in play:
-            print(f"{self.defense} is calling a fair catch")
-            self.change_possesion(start)
+        # elif "Don't" in play:
+        #     print(f"{self.defense} is calling a fair catch")
+        #     self.change_possesion(start)
             
     def onsideKick(self):
         # roll 3 dice and must get the following results
