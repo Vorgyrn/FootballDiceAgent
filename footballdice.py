@@ -169,9 +169,9 @@ class FootballDice:
             if "ROLL" in self.state.off_play_call:
                 # can only use this if the offense is using a normal play
                 if "2" not in self.state.off_play_call:
-                    actions.append("2 Dice Blitz")
+                    actions.append("BLITZ_FORCE_2")
                 if "3" not in self.state.off_play_call:
-                    actions.append("3 Dice Blitz")
+                    actions.append("BLITZ_FORCE_3")
             
 
         self.state.defense_plays = actions
@@ -241,12 +241,12 @@ class FootballDice:
             print("Options:")
             print(self.playResults.getPlayRow(self.state.aud_row).to_list())
             
-        elif dp == '2 Dice Blitz':
+        elif dp == 'BLITZ_FORCE_2':
             print_yellow(f"Defense is forcing the offense to roll 2 dice")
             self.state.off_play_call = "ROLL_2"
             self.state.blitzes[self.offense.role] -= 1
             
-        elif dp == '3 Dice Blitz':
+        elif dp == 'BLITZ_FORCE_3':
             print_yellow(f"Defense is forcing the offense to roll 3 dice")
             self.state.off_play_call = "ROLL_3"
             self.state.blitzes[self.offense.role] -= 1
@@ -538,6 +538,6 @@ class FootballDice:
 if __name__ == "__main__":
     from FBDAgent import AgentPlayer
     p1 = UserPlayer("Brad", 0)
-    p2 = UserPlayer("Sav", 1)
-    #p2 = AgentPlayer()
+    #p2 = UserPlayer("Sav", 1)
+    p2 = AgentPlayer()
     game = FootballDice(p1, p2, possessions=2)
