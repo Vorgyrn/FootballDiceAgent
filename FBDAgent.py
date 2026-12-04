@@ -1,18 +1,32 @@
 from __future__ import annotations
  
-from collections import defaultdict
+import math
+from collections import defaultdict, Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from itertools import product
-import math
+from itertools import product, combinations_with_replacement
 from typing import Any, Dict, List, Optional, Tuple
  
 from Player import Player
-import footballdice
+from ResultsGrid import ResultsGrid
  
  
 # --- 1. GENERIC N-DICE PROBABILITY & PREPROCESSED EPA GRID ---
- 
+
+_ODDS_TABLE = {}
+
+for num in range(1,4):
+    tot = 6 ** num
+    for combo in combinations_with_replacement(range(1, 7), num):
+        cnts = Counter(combo)
+        order = math.factorial(num)
+        for _c in cnts.values():
+            order //= math.factorial(_c)
+        _ODDS_TABLE[combo] = order / tot
+
+def dice_combo_odds(combo):
+    return _ODDS_TABLE[tuple(sorted(combo))]
+
 def generate_dice_grid(
     num_dice: int,
     sides: int = 6,
@@ -80,8 +94,8 @@ def _iter_valid_roll_tuples(
     else:
         rolls = list(product(range(1, sides + 1), repeat=num_dice))
  
-    if crossed_sum is not None:
-        rolls = [r for r in rolls if sum(r) != crossed_sum]
+    if crossed_sum in rolls:
+        rolls.remove(crossed_sum)
  
     if not rolls:
         raise ValueError("No valid dice outcomes remain after applying constraints.")
@@ -109,10 +123,10 @@ def preprocess_rolls(
         white_die_y=white_die_y,
         crossed_sum=crossed_sum,
     )
-    prob = 1.0 / len(valid_rolls)
     outcomes: List[Dict[str, Any]] = []
- 
+    # print("Valid Rolls:", len(valid_rolls))
     for roll_tuple in valid_rolls:
+        prob = dice_combo_odds(roll_tuple)
         next_state, immediate_points = resolve_tuple(state, roll_tuple)
         epa = immediate_points + expected_points(next_state) - before
         outcomes.append({
@@ -211,19 +225,22 @@ class FootballDiceGameTreeAgent:
         self.max_depth = max_depth
         self.default_cross_sum = default_cross_sum
         self.default_white_die = default_white_die
+        self.playResults = ResultsGrid()
  
     def get_offensive_actions(self, state: GameState) -> List[OffensiveAction]:
         actions: List[OffensiveAction] = [
             OffensiveAction("ROLL_2"),
             OffensiveAction("ROLL_3"),
-            OffensiveAction("FIELD_GOAL"),
             OffensiveAction("PUNT"),
         ]
         if state.in_five_yard_lane():
             actions.append(OffensiveAction("ROLL_1"))
+        if state.yard_line <= 46:
+            actions.append(OffensiveAction("FIELD_GOAL"))
         if state.audibles_remaining > 0:
             actions.append(OffensiveAction("AUDIBLE_ROLL_1", white_die_y=self.default_white_die))
             actions.append(OffensiveAction("AUDIBLE_ROLL_2", white_die_y=self.default_white_die))
+        print(actions)
         return actions
  
     def get_defensive_actions(
@@ -244,6 +261,7 @@ class FootballDiceGameTreeAgent:
                 def_actions.append(DefensiveAction("BLITZ_FORCE_2_FROM_3"))
             if off_action.kind == "ROLL_1" and state.in_five_yard_lane():
                 def_actions.append(DefensiveAction("BLITZ_FORCE_3_FROM_1"))
+        print(def_actions)
         return def_actions
  
     def _effective_roll_spec(
@@ -338,7 +356,7 @@ class FootballDiceGameTreeAgent:
         sum_cache: Dict[int, float] = {}
  
         def resolve_tuple(s: GameState, roll_tuple: Tuple[int, ...]) -> Tuple[GameState, float]:
-            roll_sum = sum(roll_tuple)
+            roll_sum = self.playResults.getPlayResult(roll_tuple)
             if roll_sum not in sum_cache:
                 sum_cache[roll_sum] = self._score_roll_sum(
                     s, off_action, def_action, roll_sum, num_dice, white_die, crossed_sum, depth, before_ep
@@ -356,6 +374,7 @@ class FootballDiceGameTreeAgent:
             white_die_y=white_die,
             crossed_sum=crossed_sum,
         )
+        #print(len(outcomes))
         return expected_epa(outcomes), outcomes
  
     def build_tree(self, state: GameState, depth: Optional[int] = None) -> TreeNode:
@@ -427,61 +446,7 @@ class FootballDiceGameTreeAgent:
             best_off_val = max(best_off_val, min_val)
  
         root.value = best_off_val if best_off_val != -math.inf else 0.0
-        return root
- 
-    def choose_best_action(self, state: GameState) -> Tuple[Optional[OffensiveAction], TreeNode]:
-        tree = self.build_tree(state)
-        best_child: Optional[TreeNode] = None
-        for child in tree.children:
-            if best_child is None or child.value > best_child.value:
-                best_child = child
-        return (best_child.action if best_child else None), tree
-    '''PREPROCESSED GRIDS
-    - roll1Weighted - odds weighted yards gained for 1d plays 1x6
-    - roll2Weighted - odds weighted yards gained for 2d plays 6x6
-    - roll3Weighted - odds weighted yards gained for 3d plays 11x6
-    
-    '''
-    def calc_off_urgency(self, state):
-        pass
-
-    def calc_def_urgency(self, state):
-        pass
-        # calculate the urgency that will be used to weigh all play call nodes
-            # to be done to both offense and defense nodes but each side will have their own urgency
-        # URGENCY = DRIVES_REMAINING / (DRIVES_TO_TIE - .25*n_TO - .5*n_BLITZ - .5*n_AUD)
-            #  DRIVES_TO_TIE = (score_dif / avg_pts_per_drive)
-                # DRIVES_TO_TIE - the number of offensive possessions needed to tie the score
-                # score_dif (+ means winning, - means losing)
-                # avg_pts_per_drive - assume a drive results in an average 2 points per drive (rough estimate)
-
-
-    def build_defensive_tree(self, state: GameState, depth: Optional[int] = None) -> TreeNode:
-        # name weightedGrid: preprocess all results grids to create precalculated weighted epa (odds of value being rolled * yards) that correlate directly to raw yard gains
-        # 
-        pass
-        # root node hold the statistically likely result of the offenses play (EPA), yards gained and score gained (if any)
-        # defense will make a min node for each play possible (providied by game state)
-            # __FINAL EPA FOR EACH NODE__ = URGENCY * NODE_EPA
-            
-            # cross out blitz NODE ALGO
-                #  will cross out the cell that results in the highest EPA for that play possible
-                    # search ResultsGrid to find any results for the play that go passed end zone (0 epa),
-                    # create a copy of weightedGrid that has the values found in prev step 0ed out, find the max value then cross it out for the play (mark as 0 EPA)
-                # RECALCULATE EXPECTED EPA (avg epa from temp stat sheet), set as nodes min value
-            # FORCE 3 NODE ALGO
-                # use weightedGrid for rolling 3 dice and calculate average epa based on current field position
-                    #  NOTE 1 CANNOT BE ROLLED WITH TWO DICE so the 1 column shouldnt be included in this calculation
-                    # search ResultsGrid to find any results for the play that go passed end zone (0 epa),
-                        # create a copy of weightedGrid that has the values found in prev step 0ed out, find the max value then cross it out for the play (mark as 0 EPA)
-                # RECALCULATE EXPECTED EPA (avg epa from temp stat sheet), set as nodes min value
-            # FORCE 2 NODE ALGO
-                #SAME AS FORCE 3 ALGO exept use the two dice version of weightedGrid 6x6 instead of 6x12    
-            # AUDIBLE NODES ALGO
-                # create a node for each row ie AUDIBLE_1 - AUDIBLE_6 and calculate expected EPA for each row
-                    # the number of cols used in each calc depends on the off_play 
-                        # ie only use 1-6 for roll 2 but use 2-12 for roll 3, use only row 1 for roll 1
-                # EACH Row will get its own node added to the tree
+        return root   
             
     def choose_best_action(self, state: GameState) -> Tuple[Optional[OffensiveAction], TreeNode]:
         tree = self.build_tree(state)
@@ -525,72 +490,25 @@ class FootballDiceGameTreeAgent:
         return best_def, (best_val if best_def is not None else 0.0)
 
 def count_children(node):
-    print(node.label, len(node.children))
+    print(node.label, len(node.children), node.value)
     if len(node.children) == 0:
         return 0
     # total = 0
     # for c in node.children:
     #     total += count_children(c)
     return len(node.children) + sum(count_children(c) for c in node.children)
-# --- 4. QUICK SMOKE TEST ---
 
-if __name__ == "__main__":
-    def demo_ep(s: GameState) -> float:
-        return (s.yard_line / 100.0) * 5.0 - (s.down - 1) * 0.35
-
-    def demo_resolve_roll(
-        s: GameState, off: OffensiveAction, defn: DefensiveAction, roll_sum: int
-    ) -> Tuple[GameState, float]:
-        gain = max(-5, roll_sum - 6)
-        new_yard = min(100, max(0, s.yard_line + gain))
-        pts = 6.0 if new_yard >= 100 else 0.0
-        if gain >= s.yards_to_go:
-            next_down, next_ytg = 1, min(10, 100 - new_yard)
-        else:
-            next_down, next_ytg = s.down + 1, max(1, s.yards_to_go - gain)
-
-        if next_down > 4 and pts == 0.0:
-            opp_state = replace(
-                s, down=1, yard_line=100 - new_yard, yards_to_go=10,
-                possessions_left=max(0, s.possessions_left - 1),
-            )
-            return opp_state, -demo_ep(opp_state)
-
-        return replace(s, down=next_down, yard_line=new_yard, yards_to_go=next_ytg), pts
-
-    def demo_resolve_special(s: GameState, off: OffensiveAction) -> Tuple[GameState, float]:
-        if off.kind == "FIELD_GOAL":
-            prob = 0.75 if s.yard_line >= 65 else 0.35
-            opp_state = replace(s, down=1, yard_line=80, yards_to_go=10, possessions_left=max(0, s.possessions_left - 1))
-            return opp_state, (prob * 3.0) - demo_ep(opp_state)
-        opp_state = replace(s, down=1, yard_line=max(20, 100 - (s.yard_line + 35)), yards_to_go=10, possessions_left=max(0, s.possessions_left - 1))
-        return opp_state, -demo_ep(opp_state)
-
-    test_state = GameState(
-        score_diff=10, down=2, yard_line=15, yards_to_go=10,
-        offense_timeouts=2, defense_timeouts=2,
-        blitzes_remaining=5, audibles_remaining=1, possessions_left=4,
-    )
-    md = 4
-    agent = FootballDiceGameTreeAgent(demo_resolve_roll, demo_resolve_special, demo_ep, max_depth=md)
-    best_action, tree = agent.choose_best_action(test_state)
-    print("Best action:", best_action, "| Root EV:", round(tree.value, 4))
-    print(f"Children for depth = {md}: {count_children(tree)}")
-    # Inspect the 6x6 grid stored on the ROLL_2 -> NONE chance node
-    
-    count_children(tree)
-    for child in tree.children:
-        if child.action == OffensiveAction("ROLL_2"):
-            for grand_child in child.children:
-                if grand_child.action == DefensiveAction("NONE") and grand_child.roll_outcomes:
-                    print("6x6 grid sum(epa) matches chance value:",
-                          round(expected_epa(grand_child.roll_outcomes), 4) == round(grand_child.value, 4))
-                    print("Grouped by sum=7:", group_by_sum(grand_child.roll_outcomes)[7])
-
-# 5. ----------------- Integrate tree with agent class -----------------------------------------------------------
+# 4. ----------------- Integrate tree with agent class -----------------------------------------------------------
 
 def demo_ep(s: GameState) -> float:
-        return (s.yard_line / 100.0) * 5.0 - (s.down - 1) * 0.35
+    base = -2 + 8 * (s.yard_line / 100) ** 1.5
+    # Later downs are worth less, all else equal.
+    down_penalty = (s.down - 1) * 0.65
+    # Longer distance to go is worth less, and it matters more on later downs.
+    distance_penalty = (s.yards_to_go / 10) * (0.5 + 0.5 * s.down)
+
+    return base - down_penalty - distance_penalty
+    #return (s.yard_line / 100.0) * 5.0 - (s.down - 1) * 0.35
 
 def demo_resolve_roll(
     s: GameState, off: OffensiveAction, defn: DefensiveAction, roll_sum: int
@@ -621,83 +539,226 @@ def demo_resolve_special(s: GameState, off: OffensiveAction) -> Tuple[GameState,
     return opp_state, -demo_ep(opp_state)
 
 
+def eval_normal_roll(
+    s: GameState, off: OffensiveAction, defn: DefensiveAction, roll_sum: int
+) -> Tuple[GameState, float]:
+    # evaluate scoring and turnovers before updating down
+    if roll_sum == 100:
+        return s, 7
+    elif roll_sum == -100 or s.down == 4:
+        opp_state = replace(
+            s, down=1, yard_line=100 - s.yard_line, yards_to_go=10,
+            possessions_left=max(0, s.possessions_left - 1),
+        )
+        return opp_state, -demo_ep(opp_state)
+
+    new_yard = min(100, max(0, s.yard_line + roll_sum))
+    if roll_sum >= s.yards_to_go:
+        next_down, next_ytg = 1, min(10, 100 - new_yard)
+    else:
+        next_down, next_ytg = s.down + 1, max(1, s.yards_to_go - roll_sum)
+
+    return replace(s, down=next_down, yard_line=new_yard, yards_to_go=next_ytg), 0.0
+
+
+def eval_special(s: GameState, off: OffensiveAction) -> Tuple[GameState, float]:
+    if off.kind == "FIELD_GOAL":
+        prob = 0.75 if s.yard_line >= 65 else 0.35
+        opp_state = replace(s, down=1, yard_line=80, yards_to_go=10, possessions_left=max(0, s.possessions_left - 1))
+        return opp_state, (prob * 3.0)
+    opp_state = replace(s, down=1, yard_line=max(20, 100 - (s.yard_line + 35)), yards_to_go=10, possessions_left=max(0, s.possessions_left - 1))
+    return opp_state, -demo_ep(opp_state)
+
+# --- 4. DEMO FUNCTIONS & AGENT PLAYER ---
+ 
 class AgentPlayer(Player, FootballDiceGameTreeAgent):
-    def __init__(self, name="Agent", role=1, resolve_roll=demo_resolve_roll,
-                            resolve_special=demo_resolve_special,
-                            expected_points=demo_ep):
+
+    def __init__(
+        self,
+        name: str = "Agent",
+        role: int = 1,
+        resolve_roll=eval_normal_roll,
+        resolve_special=eval_special,
+        expected_points=demo_ep,
+        max_depth: int = 2,
+    ):
         Player.__init__(self, name=name, role=role)
-        FootballDiceGameTreeAgent.__init__(self, resolve_roll=resolve_roll,
-                        resolve_special=resolve_special,
-                        expected_points=expected_points
-                        )
+        FootballDiceGameTreeAgent.__init__(
+            self,
+            resolve_roll=resolve_roll,
+            resolve_special=resolve_special,
+            expected_points=expected_points,
+            max_depth=max_depth
+        )
+
         self.FBGS = None
         self.tree = None
+        self.last_gs: Optional[GameState] = None
+        self.last_off_choice: Optional[OffensiveAction] = None
+        self.last_def_choice: Optional[DefensiveAction] = None
+        self.in_audible_follow_up: bool = False
+ 
+    def convert_state_object(self, fb_state) -> GameState:
+        off = fb_state.offense
+        deff = 1 - off
+        return GameState(
+            score_diff=fb_state.scores[off] - fb_state.scores[deff],
+            down=fb_state.down,
+            yard_line=fb_state.yttd,
+            yards_to_go=fb_state.ytfd,
+            offense_timeouts=fb_state.time_outs[off],
+            defense_timeouts=fb_state.time_outs[deff],
+            blitzes_remaining=fb_state.blitzes[off],
+            audibles_remaining=fb_state.audibles[off],
+            possessions_left=fb_state.drives_remaining,
+        )
+ 
+    # <-- ADD THE TWO MAPPING HELPERS HERE -->
+
+    def _map_offense_choice_to_engine(
+        self, choice: Optional[OffensiveAction], available_plays: List[str]
+    ) -> str:
+        if choice is None:
+            return available_plays[0] if available_plays else "ROLL_2"
+ 
+        if choice.kind in ("ROLL_1", "ROLL_2", "ROLL_3"):
+            if choice.kind in available_plays:
+                return choice.kind
+            return "ROLL_2" if "ROLL_2" in available_plays else available_plays[0]
+ 
+        if choice.kind.startswith("AUDIBLE_"):
+            if "Audible" in available_plays:
+                return "Audible"
+
+            fallback = "ROLL_1" if choice.kind.endswith("_1") else "ROLL_2"
+            return fallback if fallback in available_plays else available_plays[0]
+ 
+        if choice.kind == "FIELD_GOAL":
+            fg_label = "Attempt field goal (special scoring action)"
+            if fg_label in available_plays:
+                return fg_label
+
+            return "ROLL_2" if "ROLL_2" in available_plays else available_plays[0]
+ 
+        if choice.kind == "PUNT":
+            for punt_label in ("Long Punt (2 dice)", "Short Punt (1 dice)"):
+                if punt_label in available_plays:
+                    return punt_label
+
+            return "ROLL_2" if "ROLL_2" in available_plays else available_plays[0]
+ 
+        return available_plays[0] if available_plays else "ROLL_2"
+ 
+    def _map_defense_choice_to_engine(
+
+        self, choice: Optional[DefensiveAction], available_plays: List[str]
+
+    ) -> str:
+
+        if choice is None or choice.kind == "NONE":
+
+            return "None" if "None" in available_plays else available_plays[0]
+ 
+        mapping = {
+            "DEF_AUDIBLE": "Audible",
+            "BLITZ_CROSS_OFF": "Cross Out Blitz",
+            "BLITZ_FORCE_2_FROM_3": "2 Dice Blitz",
+            "BLITZ_FORCE_3_FROM_1": "3 Dice Blitz",
+        }
+
+        target = mapping.get(choice.kind, "None")
+        return target if target in available_plays else ("None" if "None" in available_plays else available_plays[0])
+ 
+    # <-- ENGINE HOOKS -->
+
     def call_play(self, state):
         self.FBGS = state
-        gs = self.convert_state_object()
+        gs = self.convert_state_object(state)
+        self.last_gs = gs
+        if self.role == state.offense:
+            if state.offense_plays == ["Return", "Don't return"]:
+                return 0
+            if "Onside Kick" in state.offense_plays:
+                return 0
  
-        if self.role == self.FBGS.offense:
             choice, self.tree = self.choose_best_action(gs)
-            print(f"Agent (Offense) chose: {choice}\n")
-            play_list = self.FBGS.offense_plays
-        else:
-            choice, def_ev = self.choose_best_defensive_action(gs)
-            self.tree = None
-            print(f"Agent (Defense) chose: {choice} (EV={round(def_ev, 4)})\n")
-            play_list = self.FBGS.defense_plays
+            self.last_off_choice = choice
+            if (choice is not None
+                and choice.kind.startswith("AUDIBLE_")
+                and "Audible" in state.offense_plays
+                and not self.in_audible_follow_up
+            ):
+                self.in_audible_follow_up = True
+                return state.offense_plays.index("Audible")
+            self.in_audible_follow_up = False
+            mapped_play = self._map_offense_choice_to_engine(choice, state.offense_plays)
+            return state.offense_plays.index(mapped_play) if mapped_play in state.offense_plays else 0
  
-        if choice is None:
-            return 0
-        return play_list.index(choice.kind) if choice.kind in play_list else 0
-    
-    # def call_play(self, state):
-    #     # can do both offense and defense actions
-    #     """ should call choose best off action or def action based on the agents role"""
-    #     self.FBGS = state
-    #     gs = self.convert_state_object()
-    #     choice, self.tree = self.choose_best_action(gs)
-    #     print(f"Agent chose: {choice}\n")
-    #     idx = self.FBGS.offense_plays.index(choice.kind) if self.role == self.FBGS.offense else self.FBGS.defense_plays.index(choice.kind)
-    #     return idx
-
-        
-    def call_time_out(self, state):
-        # determine actions for the given game state
-        """use the game tree built in call_play to determine if there is value in using a timeout
-         ie. do we stop a turnover? is it likely to convert on first down or score? are we just 
-           pressured because there are not many possessions left  """
-        raise NotImplementedError
-    
+        else:
+            def_choice, _ = self.choose_best_defensive_action(gs)
+            self.last_def_choice = def_choice
+            self.tree = None
+            mapped_def = self._map_defense_choice_to_engine(def_choice, state.defense_plays)
+            return state.defense_plays.index(mapped_def) if mapped_def in state.defense_plays else 0
+ 
     def call_audible(self, state):
-        '''If a audible is determined to be the best play it will also determine the blitz to do,
-         only here will the blitz be provided to the game'''
-        # determine actions for the given game state
-        raise NotImplementedError
+        if self.role == state.offense and self.last_off_choice and self.last_off_choice.white_die_y:
+            return max(1, min(self.sides, self.last_off_choice.white_die_y))
+
+        if self.role != state.offense and self.last_def_choice and self.last_def_choice.white_die_y:
+            return max(1, min(self.sides, self.last_def_choice.white_die_y))
+
+        return self.default_white_die
+ 
+    def call_blitz(self, state, grid):
+        op = state.off_play_call
+        if op == "ROLL_1":
+            return [self.default_white_die]
+        
+        if op in ("ROLL_2", "ROLL_3"):
+            target_sum = (self.last_def_choice.crossed_sum if self.last_def_choice else None) or 10
+            return [self.default_white_die, max(1, min(6, target_sum - self.default_white_die))]
+        return None
+ 
+    # <-- ADD call_time_out HERE -->
+
+    def call_time_out(self, state) -> str:
+        self.FBGS = state
+        gs = self.convert_state_object(state)
+
+        if gs.offense_timeouts <= 0:
+            return "no"
+
+        urgent_down = gs.down >= 3
+        low_possessions = gs.possessions_left <= 2 and gs.score_diff <= 0
+        scoring_range = gs.yard_line <= 15 or gs.yards_to_go <= 2
+ 
+        if gs.down == 4 or (urgent_down and (scoring_range or low_possessions)):
+            return "yes"
+ 
+        return "no"
+ 
+
+# --- 5. QUICK SMOKE TEST ---
+
+if __name__ == "__main__":
+    test_state = GameState(
+        score_diff=13, down=1, yard_line=60, yards_to_go=10,
+        offense_timeouts=2, defense_timeouts=2,
+        blitzes_remaining=5, audibles_remaining=1, possessions_left=1,
+    )
+    md = 2
+    agent = FootballDiceGameTreeAgent(eval_normal_roll, eval_special, demo_ep, max_depth=md)
+    best_action, tree = agent.choose_best_action(test_state)
+    print("\nBest action:", best_action, "| Root EV:", round(tree.value, 4))
+    print(f"Children for depth = {md}: {count_children(tree)}")
+    # Inspect the 6x6 grid stored on the ROLL_2 -> NONE chance node
+    #choose_best_defensive_action()
     
-    def call_blitz(self, state, table):
-        '''If a blitz is determined to be the best play it will also determine the blitz to do,
-                 only here will the blitz be provided to the game'''
-        # determine actions for the given game state
-        raise NotImplementedError
-
-    def resolve_roll(self, state):
-        '''Copy the FootBallDice.evaluate_play method and modify it to work in this context
-         i.e. dont resolve kickoffs or do turnovers etc, just return the utility and a game
-         state that  the tree is expecting'''
-        pass
-
-    def resolve_special(self, state):
-        """Not sure if this will be needed if we impliment resolve_roll correctly"""
-        pass
-
-    def convert_state_object(self):
-        otherIdx = 0 if self.role == 1 else 1
-        off, deff = (otherIdx, self.role) if self.FBGS.offense == otherIdx else (otherIdx, self.role)
-        newState = GameState(
-            score_diff=self.FBGS.scores[off] - self.FBGS.scores[deff], 
-            down=self.FBGS.down, yard_line=self.FBGS.yttd, yards_to_go=self.FBGS.ytfd,
-            offense_timeouts=self.FBGS.time_outs[off], defense_timeouts=self.FBGS.time_outs[deff],
-            blitzes_remaining=self.FBGS.blitzes[off], audibles_remaining=self.FBGS.audibles[off], 
-            possessions_left=self.FBGS.drives_remaining,
-        )
-        return newState
+    # for child in tree.children:
+    #     if child.action == OffensiveAction("ROLL_2"):
+    #         for grand_child in child.children:
+    #             if grand_child.action == DefensiveAction("NONE") and grand_child.roll_outcomes:
+    #                 print("6x6 grid sum(epa) matches chance value:",
+    #                       round(expected_epa(grand_child.roll_outcomes), 4) == round(grand_child.value, 4))
+    #                 print("Grouped by sum=7:", group_by_sum(grand_child.roll_outcomes)[7])

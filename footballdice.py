@@ -48,7 +48,7 @@ class GameState:
     def change_possesion(self, new_pos:int):
         # change game state to swap offense and defense roles
         # input: new_pos    new ball spot [1,99]
-        self.drives_remaining -= 1
+        self.drives_remaining = max(0, self.drives_remaining-1)
         if self.offense == 1: self.offense = 0
         else: self.offense = 1
 
@@ -150,8 +150,8 @@ class FootballDice:
         if self.state.yttd < 47:
             actions.append("FIELD_GOAL")
         if self.state.audibles[self.offense.role] > 0:
-            actions.append("ROLL_2_AUDIBLE")
-            actions.append("ROLL_3_AUDIBLE")
+            actions.append("AUDIBLE_ROLL_2")
+            actions.append("AUDIBLE_ROLL_3")
         if self.state.down == 4:
             actions.append('PUNT')
 
@@ -177,7 +177,7 @@ class FootballDice:
         self.state.defense_plays = actions
     
     def play_game(self):
-        while (self.state.drives_remaining >= 0) or \
+        while (self.state.drives_remaining > 0) or \
                 (self.state.scores[0] == self.state.scores[1]):
             
             self.state.reset_play_calls()
@@ -284,13 +284,13 @@ class FootballDice:
 
     def resolve_off_pre_play_actions(self):
         # only pre play action for offense is audible
-        if '_AUDIBLE' in self.state.off_play_call:
+        if 'AUDIBLE_' in self.state.off_play_call:
             self.state.aud_row = self.offense.call_audible(self.state)
             self.state.audibles[self.offense.role] -= 1
             print_yellow(f"Offense is forcing play results to row {self.state.aud_row}")
             print("Options:")
             print(self.playResults.getPlayRow(self.state.aud_row).to_list())
-            self.state.off_play_call = self.state.off_play_call.replace('_AUDIBLE',"")
+            self.state.off_play_call = self.state.off_play_call.replace('AUDIBLE_',"")
             
             # NOT DOING this becasue its too confusing to integrate with agent
             # # call actual play
@@ -303,7 +303,7 @@ class FootballDice:
         play = self.state.off_play_call
         res = None
         attempt = True
-        print_yellow(f'{self.offense} is running {play}')
+        print_yellow(f'\n{self.offense} is running {play}')
         
         while(attempt):
             attempt = False
@@ -537,7 +537,8 @@ class FootballDice:
             
 if __name__ == "__main__":
     from FBDAgent import AgentPlayer
-    p1 = UserPlayer("Brad", 0)
+    #p1 = UserPlayer("Brad", 0)
+    p1 = AgentPlayer(name="A0", role=0)
     #p2 = UserPlayer("Sav", 1)
-    p2 = AgentPlayer()
+    p2 = AgentPlayer(name="B1", role=1)
     game = FootballDice(p1, p2, possessions=2)
