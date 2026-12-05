@@ -104,7 +104,6 @@ class FootballDice:
         self.p2 = player2
         self.playResults = ResultsGrid()
         self.setup_game(possessions)
-        self.play_game()
 
     def setup_game(self, possessions):
         # Initialize the game state and determine who plays first
@@ -162,7 +161,7 @@ class FootballDice:
         actions = ['None']
         if self.state.audibles[self.defense.role] > 0 and \
             "ROLL" in self.state.off_play_call:
-            actions.append("AUDIBLE")
+            actions.append("DEF_AUDIBLE")
         if self.state.blitzes[self.defense.role] > 0:
             # the defense can cross out a number from any result chart (kick,fg,play)
             actions.append("Cross Out Blitz")
@@ -198,7 +197,8 @@ class FootballDice:
         print(f'{self.p1}: {self.state.scores[0]}')
         print(f'{self.p2}: {self.state.scores[1]}')
         winner = self.state.scores.index(max(self.state.scores))
-        print_green(f'\nWINNER: {self.p1 if winner==0 else self.p2}: {self.state.scores[winner]}')
+        print_green(f'\nWINNER: {self.p1 if winner==self.p1.role else self.p2}: {self.state.scores[winner]}')
+        return self.p1.name if winner==self.p1.role else self.p2.name
           
     def off_call_play(self):
         # prompt offense for play call and set result in game state        
@@ -230,7 +230,7 @@ class FootballDice:
     def resolve_def_pre_play_actions(self):
         dp = self.state.def_play_call
         # all defensive actions are pre play so anything other than none requires handling
-        if dp == "AUDIBLE":
+        if dp == "DEF_AUDIBLE":
             if self.state.aud_row is not None:
                 print_red(f"{self.defense} is overriding the audible called by {self.offense}")
                 self.state.audibles[self.offense.role] += 1
@@ -537,8 +537,18 @@ class FootballDice:
             
 if __name__ == "__main__":
     from FBDAgent import AgentPlayer
-    #p1 = UserPlayer("Brad", 0)
+    from DummyAgent import DummyAgent
     p1 = AgentPlayer(name="A0", role=0)
+    #p1 = UserPlayer("Brad", 0)
+    #p2 = AgentPlayer(name="B1", role=1)
     #p2 = UserPlayer("Sav", 1)
-    p2 = AgentPlayer(name="B1", role=1)
-    game = FootballDice(p1, p2, possessions=2)
+    p2 = DummyAgent()
+    p1Wins = 0
+    p2Wins = 0
+    games = 1000
+    winners = [FootballDice(p1, p2, possessions=5).play_game() for _ in range(games)]
+
+    print_green(f"After {games}, {p1.name} wins: {winners.count(p1.name)} {p2.name} wins: {winners.count(p2.name)}")
+
+    
+    
